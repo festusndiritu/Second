@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -41,7 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -53,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +70,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.mizzenmast.second.data.AccountStorage
 import dev.mizzenmast.second.data.BackupCrypto
@@ -77,6 +78,7 @@ import dev.mizzenmast.second.data.DriveBackupManager
 import dev.mizzenmast.second.data.Settings
 import dev.mizzenmast.second.data.ThemeMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -100,6 +102,7 @@ fun SettingsScreen(
     settings: Settings,
     storage: AccountStorage,
     snackbars: SnackbarHostState,
+    onExternalFlow: () -> Unit,
     onChanged: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -255,6 +258,7 @@ fun SettingsScreen(
             } catch (consent: DriveBackupManager.ConsentRequired) {
                 heldDriveJob = job
                 busy = null
+                onExternalFlow()
                 consentLauncher.launch(IntentSenderRequest.Builder(consent.intentSender).build())
             }
         }
@@ -307,6 +311,7 @@ fun SettingsScreen(
                 pendingFileExport = withContext(Dispatchers.Default) {
                     BackupCrypto.encrypt(BackupCrypto.accountsToJson(storage.getAccounts()), key)
                 }
+                onExternalFlow()
                 exportLauncher.launch("second-backup-${LocalDate.now()}.enc")
             }
         }
@@ -467,7 +472,10 @@ fun SettingsScreen(
                     title = "Restore from a file",
                     subtitle = "Pick a backup you saved earlier",
                     enabled = !working,
-                    onClick = { importLauncher.launch(arrayOf("*/*")) }
+                    onClick = {
+                        onExternalFlow()
+                        importLauncher.launch(arrayOf("*/*"))
+                    }
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -553,23 +561,33 @@ private fun PasswordDialog(
     onDismiss: () -> Unit,
     onConfirm: (CharArray) -> Unit
 ) {
-    var password by remember { mutableStateOf("") }
-    var repeat by remember { mutableStateOf("") }
+    // Secure text fields hold their text in a TextFieldState, which keeps it
+    // as a CharSequence rather than copying it into Strings on every key.
+    val password = rememberTextFieldState()
+    val repeat = rememberTextFieldState()
     var visible by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    val transformation: VisualTransformation =
-        if (visible) VisualTransformation.None else PasswordVisualTransformation()
+    // Typing clears any error that was showing.
+    LaunchedEffect(password, repeat) {
+        snapshotFlow { password.text to repeat.text }.drop(1).collect {
+            localError = null
+            onEdited()
+        }
+    }
+
+    val obfuscation = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden
 
     fun submit() {
+        val typed = password.text
         when {
-            creating && password.length < 8 -> localError = "Use at least 8 characters."
-            creating && password != repeat -> localError = "Those don't match."
-            password.isEmpty() -> localError = "Enter your password."
-            else -> onConfirm(password.toCharArray())
+            typed.isEmpty() -> localError = "Enter your password."
+            creating && typed.length < 8 -> localError = "Use at least 8 characters."
+            creating && !typed.contentEquals(repeat.text) -> localError = "Those don't match."
+            else -> onConfirm(CharArray(typed.length) { typed[it] })
         }
     }
 
@@ -597,18 +615,19 @@ private fun PasswordDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it; localError = null; onEdited() },
+                OutlinedSecureTextField(
+                    state = password,
                     label = { Text("Password") },
-                    singleLine = true,
                     shape = MaterialTheme.shapes.small,
-                    visualTransformation = transformation,
+                    textObfuscationMode = obfuscation,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         imeAction = if (creating) ImeAction.Next else ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    // Next moves on to "Repeat"; Done on a single field submits.
+                    onKeyboardAction = KeyboardActionHandler { performDefaultAction ->
+                        if (creating) performDefaultAction() else submit()
+                    },
                     trailingIcon = {
                         IconButton(onClick = { visible = !visible }) {
                             Icon(
@@ -624,18 +643,16 @@ private fun PasswordDialog(
 
                 if (creating) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = repeat,
-                        onValueChange = { repeat = it; localError = null; onEdited() },
+                    OutlinedSecureTextField(
+                        state = repeat,
                         label = { Text("Repeat password") },
-                        singleLine = true,
                         shape = MaterialTheme.shapes.small,
-                        visualTransformation = transformation,
+                        textObfuscationMode = obfuscation,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
                         ),
-                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        onKeyboardAction = KeyboardActionHandler { submit() },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

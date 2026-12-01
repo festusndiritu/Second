@@ -62,7 +62,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,7 +89,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import dev.mizzenmast.second.MainActivity
 import dev.mizzenmast.second.data.AccountStorage
 import dev.mizzenmast.second.data.OtpAuthParser
 import dev.mizzenmast.second.data.Settings
@@ -107,6 +107,7 @@ fun SecondScreen(
     foreground: Boolean,
     incomingUri: String?,
     onIncomingHandled: () -> Unit,
+    onExternalFlow: () -> Unit,
     onSettingsChanged: () -> Unit
 ) {
     val context = LocalContext.current
@@ -166,6 +167,7 @@ fun SecondScreen(
                     settings = settings,
                     storage = storage,
                     snackbars = snackbars,
+                    onExternalFlow = onExternalFlow,
                     onChanged = {
                         onSettingsChanged()
                         scope.launch { reload() }
@@ -181,6 +183,7 @@ fun SecondScreen(
                     snackbars = snackbars,
                     incomingUri = incomingUri,
                     onIncomingHandled = onIncomingHandled,
+                    onExternalFlow = onExternalFlow,
                     onReload = { scope.launch { reload() } },
                     onOpenSettings = { showSettings = true }
                 )
@@ -198,6 +201,7 @@ private fun AccountList(
     snackbars: SnackbarHostState,
     incomingUri: String?,
     onIncomingHandled: () -> Unit,
+    onExternalFlow: () -> Unit,
     onReload: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -280,7 +284,7 @@ private fun AccountList(
     fun scan() {
         // Tells MainActivity this hand-off is ours, so app lock doesn't
         // slam shut while the scanner is open.
-        (context as? MainActivity)?.beginExternalFlow()
+        onExternalFlow()
 
         GmsBarcodeScanning.getClient(context)
             .startScan()
@@ -668,7 +672,6 @@ private fun AddAccountSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
@@ -801,7 +804,11 @@ private fun AccountSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // Open straight to full height: it holds a keyboard-driven form.
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+        ),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(

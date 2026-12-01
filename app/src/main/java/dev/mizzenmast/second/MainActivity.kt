@@ -1,7 +1,6 @@
 package dev.mizzenmast.second
 
 import android.content.Intent
-import android.content.IntentSender
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
@@ -107,6 +106,7 @@ class MainActivity : FragmentActivity() {
                                 foreground = foreground,
                                 incomingUri = incomingUri,
                                 onIncomingHandled = { incomingUri = null },
+                                onExternalFlow = ::beginExternalFlow,
                                 onSettingsChanged = ::readSettings
                             )
                         }
@@ -153,33 +153,16 @@ class MainActivity : FragmentActivity() {
 
     /**
      * Call right before starting something that takes the user out of the app
-     * on our behalf. It only suppresses locking for a few seconds, so a launch
-     * that never actually leaves can't switch the lock off for later.
+     * on our behalf (scanner, file picker, Google's consent screen). It only
+     * suppresses locking for a few seconds, so a launch that never actually
+     * leaves can't switch the lock off for later.
+     *
+     * Screens call this explicitly; we used to override the framework's
+     * deprecated startActivityForResult to catch launches implicitly, which
+     * was both deprecated and easy to get wrong.
      */
     fun beginExternalFlow() {
         externalFlowAt = SystemClock.elapsedRealtime()
-    }
-
-    @Suppress("DEPRECATION")
-    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
-        beginExternalFlow()
-        super.startActivityForResult(intent, requestCode, options)
-    }
-
-    @Suppress("DEPRECATION")
-    override fun startIntentSenderForResult(
-        intent: IntentSender,
-        requestCode: Int,
-        fillInIntent: Intent?,
-        flagsMask: Int,
-        flagsValues: Int,
-        extraFlags: Int,
-        options: Bundle?
-    ) {
-        beginExternalFlow()
-        super.startIntentSenderForResult(
-            intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options
-        )
     }
 
     /**

@@ -6,7 +6,10 @@ plugins {
 android {
     namespace = "dev.mizzenmast.second"
     compileSdk {
-        version = release(37)
+        // Compose 1.13 (from the BOM) needs API 37.1 or newer.
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
@@ -22,7 +25,7 @@ android {
     buildTypes {
         release {
             optimization {
-                enable = false
+                enable = true
             }
         }
     }
@@ -53,16 +56,16 @@ dependencies {
     // --- added for theming, app lock and encrypted Drive backup ---
 
     // AnimatedContent / AnimatedVisibility (version comes from the Compose BOM)
-    implementation("androidx.compose.animation:animation")
+    implementation(libs.androidx.animation)
 
     // BiometricPrompt. It needs a FragmentActivity host, which is why
     // MainActivity extends FragmentActivity rather than ComponentActivity.
-    implementation("androidx.biometric:biometric:1.1.0")
-    implementation("androidx.fragment:fragment-ktx:1.8.6")
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment.ktx)
 
     // Identity/AuthorizationClient — the current way to get a Drive OAuth
     // token. The older GoogleSignIn API is deprecated.
-    implementation("com.google.android.gms:play-services-auth:21.3.0")
+    implementation(libs.play.services.auth)
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation(libs.kotlinx.coroutines.android)
 }
