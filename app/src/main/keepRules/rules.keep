@@ -10,3 +10,19 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# ML Kit code scanner (play-services-code-scanner) under R8 full mode.
+#
+# ML Kit builds its internals from "registrar" classes that are named only in
+# <meta-data> in the merged manifest and created reflectively by Firebase
+# Components. Nothing in code calls their constructors, so R8 full mode keeps
+# the classes but strips the no-argument constructor, ML Kit starts with no
+# components, and GmsBarcodeScanning.getClient() throws a NullPointerException
+# the moment the scanner is opened (release builds only).
+# See https://github.com/googlesamples/mlkit/issues/1018
+#
+# Keeping just the registrars' constructors is enough; no need to exempt all of
+# com.google.mlkit.** from shrinking.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
