@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches SecondTheme's background so there's no flash on cold start. -->
+    <color name="second_window_background">#F7F7F3</color>
+</resources>
